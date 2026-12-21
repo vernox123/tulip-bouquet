@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Diamond art bouquet</title>
+<meta name="claude:search" content="A slowly rotating bouquet of multicoloured open tulips in kraft paper with a coral bow, built from tiny square diamond-painting tiles on a dark background with light beams and falling petals. It assembles itself bottom to top, then turns; drag to rotate it by hand. Similar to a diamond painting or cross-stitch animation.">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0807; }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A bouquet of multicoloured tulips made of tiny square diamond-art tiles, slowly rotating. Drag to turn it."></canvas>
+<script>
+(function () {
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  const STEP = Math.min(innerWidth, innerHeight) < 700 ? 1.5 : 1.2, CAM = 1400, YC = -52, YB = -170, HC = 190, BASE = [0, -165, 0];
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let BW, BH, img, pix, zb, bg, sc;
+
+  // ---------- helpers
+  let seed = 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const nrm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0]/l, v[1]/l, v[2]/l]; };
+  const crs = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t*t*(3 - 2*t); };
+  const mx = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
+  const sk = (c, k) => [c[0]*k, c[1]*k, c[2]*k];
+
+  // ---------- every tile: position, normal, colour, two-sided flag
+  const D = { x:[], y:[], z:[], nx:[], ny:[], nz:[], r:[], g:[], b:[], t:[] };
+  function add(p, n, c, two) {
+    const j = (rnd() - .5) * 14;
+    D.x.push(p[0]); D.y.push(p[1]); D.z.push(p[2]);
+    D.nx.push(n[0]); D.ny.push(n[1]); D.nz.push(n[2]);
+    D.r.push(c[0]+j); D.g.push(c[1]+j); D.b.push(c[2]+j); D.t.push(two ? 1 : 0);
+  }
+
+  // tulip colours: [base, tip, deep]
+  const TP = [
+    [[255,176,192],[240,84,122],[190,40,80]],   [[240,80,70],[196,24,44],[120,10,28]],
+    [[255,232,120],[255,190,50],[232,130,20]],  [[255,168,96],[240,102,44],[185,58,20]],
+    [[228,170,236],[158,72,184],[104,38,138]],  [[255,252,242],[246,214,226],[214,170,190]],
+    [[255,152,128],[248,96,88],[190,52,56]],    [[214,206,252],[142,124,222],[96,80,170]],
+    [[244,120,196],[204,44,148],[140,20,100]]
+  ];
+
+  // an open tulip: six petals that flare outward, with stamens and a pistil in the middle
+  function tulip(base, ax, Lp, open, pal) {
+    let u = crs(ax, [0, 0, 1]); if (Math.hypot(u[0], u[1], u[2]) < .2) u = [1, 0, 0];
+    u = nrm(u); const v = crs(ax, u);
+    const dirAt = th => [u[0]*Math.cos(th) + v[0]*Math.sin(th), u[1]*Math.cos(th) + v[1]*Math.sin(th), u[2]*Math.cos(th) + v[2]*Math.sin(th)];
+    for (let p = 0; p < 6; p++) {
+      const outer = p % 2 === 0, L = Lp * (outer ? 1 : .9), a1 = open * (outer ? 1 : .72);
+      const ns = Math.ceil(L / STEP), cr = [0], ch = [0];
+      for (let k = 1; k <= ns; k++) {
+        const al = .1 + (a1 - .1) * Math.pow(k / ns, 1.3);
+        cr.push(cr[k-1] + L / ns * Math.sin(al)); ch.push(ch[k-1] + L / ns * Math.cos(al));
+      }
+      for (let k = 1; k <= ns; k++) {
+        const s = k / ns, al = .1 + (a1 - .1) * Math.pow(s, 1.3);
+        const half = (Math.PI / 6) * 1.12 * Math.pow(Math.sin(Math.PI * Math.pow(s, .62)), .55);
+        const r = cr[k] + 1.5, nq = Math.max(0, Math.round(r * half / STEP));
+        for (let j = -nq; j <= nq; j++) {
+          const q = nq ? j / nq : 0, th = p * Math.PI / 3 + q * half, rd = dirAt(th);
+          const h = ch[k] + q * q * L * .05;
+          const pos = [base[0] + ax[0]*h + rd[0]*r, base[1] + ax[1]*h + rd[1]*r, base[2] + ax[2]*h + rd[2]*r];
+          const n = nrm([rd[0]*Math.cos(al) - ax[0]*Math.sin(al), rd[1]*Math.cos(al) - ax[1]*Math.sin(al), rd[2]*Math.cos(al) - ax[2]*Math.sin(al)]);
+          const lam = (q + 1) / 2;
+          let c = mx(pal[0], pal[1], ss(.1, .85, s));
+          c = sk(c, .72 + .28 * ss(0, .12, lam) * ss(0, .12, 1 - lam));
+          c = mx(c, pal[2], .18 * (.5 + .5 * Math.sin(lam * 22)) * ss(.2, .8, s));
+          const fl = q / .45;
+          c = mx(c, pal[2], .34 * Math.exp(-fl * fl) * ss(.3, .95, s) * (outer ? 1 : .5));
+          c = mx(c, pal[2], .5 * (1 - ss(0, .25, s)));
+          c = mx(c, [255, 255, 255], .2 * ss(.9, 1, s));
+          c = sk(c, .55 + .45 * ss(0, .3, s));
+          add(pos, n, c, 1);
+        }
+      }
+    }
+    // six stamens with dark anthers
+    for (let m = 0; m < 6; m++) {
+      const rd = dirAt(m * Math.PI / 3 + .5);
+      for (let k = 0; k <= 12; k++) {
+        const t = k / 12, h = 2 + t * Lp * .5, r = 3.5 + t * 2.5;
+        add([base[0]+ax[0]*h+rd[0]*r, base[1]+ax[1]*h+rd[1]*r, base[2]+ax[2]*h+rd[2]*r], rd, [240, 236, 190], 0);
+      }
+      for (let k = 0; k < 4; k++) {
+        const h = 2 + Lp * .5 + k * STEP, r = 6;
+        add([base[0]+ax[0]*h+rd[0]*r, base[1]+ax[1]*h+rd[1]*r, base[2]+ax[2]*h+rd[2]*r], rd, [64, 34, 78], 0);
+      }
+    }
+    // pistil: green column with a golden three-lobed top
+    for (let k = 0; k <= 16; k++) {
+      const h = 2 + k / 16 * Lp * .5;
+      for (let m = 0; m < 4; m++) {
+        const rd = dirAt(m * 1.5708);
+        add([base[0]+ax[0]*h+rd[0]*1.4, base[1]+ax[1]*h+rd[1]*1.4, base[2]+ax[2]*h+rd[2]*1.4], rd, k > 13 ? [226, 204, 84] : [150, 190, 70], 0);
+      }
+    }
+  }
+
+  // green stem that stays near the centre line and fans out only at the top, so it never leaves the wrap
+  function stem(a, b, rr, cnt) {
+    const dv = [b[0]-a[0], b[1]-a[1], b[2]-a[2]], L = Math.hypot(dv[0], dv[1], dv[2]), d = nrm(dv);
+    let u = crs(d, [0, 0, 1]); if (Math.hypot(u[0], u[1], u[2]) < .2) u = [1, 0, 0];
+    u = nrm(u); const v = crs(d, u), n = Math.ceil(L / 1.6);
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, q = Math.pow(t, 2.2), p = [a[0]+dv[0]*q, a[1]+dv[1]*t, a[2]+dv[2]*q];
+      if (p[1] < -50) continue;
+      for (let m = 0; m < cnt; m++) {
+        const an = m / cnt * 6.2832 + k * .5, c = Math.cos(an), s = Math.sin(an);
+        const o = [u[0]*c + v[0]*s, u[1]*c + v[1]*s, u[2]*c + v[2]*s];
+        add([p[0]+o[0]*rr, p[1]+o[1]*rr, p[2]+o[2]*rr], o, mx([58,120,44], [98,156,62], t), 0);
+      }
+    }
+  }
+
+  // tulip leaf: a tapered strip with a pale midrib
+  function blade(s0, phi, L, W, dr) {
+    const dir = nrm([Math.cos(phi)*.8, .6, Math.sin(phi)*.8]), sd = [-Math.sin(phi), 0, Math.cos(phi)];
+    const n = nrm(crs(sd, dir)), nt = Math.ceil(L / STEP);
+    for (let k = 1; k <= nt; k++) {
+      const t = k / nt, w = W * Math.pow(Math.sin(Math.PI * Math.pow(t, .75)), .7), nq = Math.round(w / STEP);
+      for (let j = -nq; j <= nq; j++) {
+        const q = nq ? j / nq : 0;
+        add([s0[0]+dir[0]*L*t+sd[0]*w*q, s0[1]+dir[1]*L*t-t*t*dr+Math.abs(q)*w*.25, s0[2]+dir[2]*L*t+sd[2]*w*q], n,
+            Math.abs(q) < .1 ? [150,200,100] : mx([48,104,40], [104,166,68], t*.6 + (1-Math.abs(q))*.3), 1);
+      }
+    }
+  }
+
+  // ---------- build the bouquet
+  const N_T = 15, perm = [0, 2, 4, 1, 6, 5, 8, 3, 7];
+  for (let i = 0; i < N_T; i++) {
+    const th = i ? .1 + .26 * Math.sqrt(i / N_T) : .03, ph = i * 2.4;
+    const ax = nrm([Math.sin(th)*Math.cos(ph), Math.cos(th), Math.sin(th)*Math.sin(ph)]);
+    const L = 176 - th * 70 + (rnd() - .5) * 30;
+    const hb = [BASE[0]+ax[0]*L, BASE[1]+ax[1]*L, BASE[2]+ax[2]*L];
+    const hx = nrm([ax[0] + (rnd()-.5)*.35, ax[1] + .2, ax[2] + (rnd()-.5)*.35]);
+    stem(BASE, hb, 2.1, 6);
+    tulip(hb, hx, 46 + rnd()*8, .8 + rnd()*.4, TP[perm[i % 9]]);
+  }
+  for (let i = 0; i < 9; i++) blade([Math.cos(i*.7)*30, -30, Math.sin(i*.7)*30], i*.7 + rnd()*.3, 80 + rnd()*20, 13, 34);
+
+  // baby's breath and tiny lavender blossoms
+  const BB = [[250,248,235], [222,232,152], [204,184,238], [255,236,200]];
+  for (let i = 0; i < 44; i++) {
+    const th = .05 + rnd()*.3, ph = rnd()*6.2832, L = 150 + rnd()*40;
+    const d = nrm([Math.sin(th)*Math.cos(ph), Math.cos(th), Math.sin(th)*Math.sin(ph)]);
+    const tip = [BASE[0]+d[0]*L, BASE[1]+d[1]*L, BASE[2]+d[2]*L];
+    stem(BASE, tip, .7, 3);
+    const col = BB[i % 4];
+    for (let k = 0; k < 14; k++) {
+      const a = rnd()*6.2832, b = rnd()*3.1416, r = 2 + rnd()*5;
+      const o = [Math.sin(b)*Math.cos(a), Math.cos(b), Math.sin(b)*Math.sin(a)];
+      add([tip[0]+o[0]*r, tip[1]+o[1]*r, tip[2]+o[2]*r], o, sk(col, .9 + rnd()*.1), 0);
+    }
+  }
+
+  // kraft paper wrap: folded cone, lower at the front so the flowers show
+  const Rc = t => (5 + 72 * Math.pow(t, .85)) * (1 + .1 * Math.pow(t, 5));
+  const pleat = (th, t) => 1 + .07 * Math.sin(5*th + 3*t) + .04 * Math.sin(9*th);
+  const ytop = th => YB + HC * (.72 + .28 * Math.pow((1 + Math.cos(th + Math.PI/2)) / 2, 1.3));
+  for (let y = YB; y <= YB + HC; y += STEP) {
+    const t = (y - YB) / HC, R = Rc(t), n = Math.max(3, Math.round(6.2832 * R * 1.1 / STEP));
+    const dR = (Rc(Math.min(1, t + .01)) - Rc(Math.max(0, t - .01))) / (.02 * HC);
+    for (let k = 0; k < n; k++) {
+      const th = (k + (Math.round(y / STEP) & 1) * .5) / n * 6.2832, yt = ytop(th);
+      if (y > yt) continue;
+      const r = R * pleat(th, t), q = R * (.35*Math.cos(5*th + 3*t) + .36*Math.cos(9*th)) / r;
+      const nn = nrm([Math.cos(th) + Math.sin(th)*q, -dR, Math.sin(th) - Math.cos(th)*q]);
+      let c = mx([206,160,104], [228,188,134], ss(-.4, .8, Math.sin(5*th + 3*t)));
+      c = sk(c, .62 + .38 * ss(0, .45, t));
+      if (y > yt - 6) c = mx([158,182,138], [232,224,196], ss(yt - 6, yt, y));   // sage lining on the rim
+      add([Math.cos(th)*r, y, Math.sin(th)*r], nn, c, 1);
+    }
+  }
+
+  // ribbon ring, bow and tails
+  const yb = -118, tb = (yb - YB) / HC, RIB = [236,130,146], RIBD = [196,86,108];
+  for (let y = yb; y < yb + 8; y += STEP) {
+    const t = (y - YB) / HC, n = Math.round(6.2832 * Rc(t) * 1.1 / STEP);
+    for (let k = 0; k < n; k++) {
+      const th = k / n * 6.2832, r = Rc(t) * pleat(th, t) + 2.4;
+      add([Math.cos(th)*r, y, Math.sin(th)*r], [Math.cos(th), 0, Math.sin(th)], mx(RIB, RIBD, ss(yb, yb + 8, y) * .4), 0);
+    }
+  }
+  const zf = Rc(tb) * pleat(Math.PI/2, tb) + 2.5;
+  for (const sg of [-1, 1]) {
+    const cx = sg * 17, cy = yb + 5, tl = sg * .35, nph = Math.ceil(6.2832 * 14 / STEP);
+    for (let k = 0; k < nph; k++) {
+      const ph = k / nph * 6.2832;
+      for (let w = -3.5; w <= 3.5; w += STEP) {
+        const ex = (17 + w) * Math.cos(ph), ey = (10 + w*.6) * Math.sin(ph);
+        add([cx + ex*Math.cos(tl) - ey*Math.sin(tl), cy + ex*Math.sin(tl) + ey*Math.cos(tl), zf + 3*(1 - (w/3.5)**2) + 2*Math.sin(ph)],
+            [0, 0, 1], mx(RIB, RIBD, Math.abs(w) / 3.5 * .5), 1);
+      }
+    }
+    for (let k = 0; k <= 38; k++) {
+      const t = k / 38, y = yb + 3 - 46 * t, z = Rc((y - YB) / HC) + 3.4;
+      for (let w = -4; w <= 4; w += STEP)
+        add([sg * (2 + 13*t) + w, y, z], [0, 0, 1], mx(RIB, RIBD, Math.abs(w) / 4 * .5), 1);
+    }
+  }
+  for (let i = 0; i < 260; i++) {
+    const a = rnd()*6.2832, b = Math.acos(rnd());
+    const o = [Math.sin(b)*Math.cos(a), Math.sin(b)*Math.sin(a), Math.cos(b)];
+    add([o[0]*5, yb + 5 + o[1]*5, zf + 2 + o[2]*5], o, mx(RIB, RIBD, .25), 0);
+  }
+
+  // ---------- pack into typed arrays
+  const N = D.x.length;
+  const X = Float32Array.from(D.x), Y = Float32Array.from(D.y), Z = Float32Array.from(D.z);
+  const NX = Float32Array.from(D.nx), NY = Float32Array.from(D.ny), NZ = Float32Array.from(D.nz);
+  const CR = Uint8ClampedArray.from(D.r), CG = Uint8ClampedArray.from(D.g), CB = Uint8ClampedArray.from(D.b);
+  const TW = Uint8Array.from(D.t);
+  const TA = new Float32Array(N), OX = new Float32Array(N), OY = new Float32Array(N), OZ = new Float32Array(N), SP = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    TA[i] = Math.min(1, Math.max(0, (Y[i] - YB) / 240)) * 2.2 + rnd() * .8;     // assembles bottom to top
+    OX[i] = (rnd() - .5) * 200; OY[i] = 40 + rnd() * 160; OZ[i] = (rnd() - .5) * 200;
+    SP[i] = rnd() * 6.2832;
+  }
+
+  // ---------- falling petals (screen-space tile clusters, many colours)
+  const PC = [[238,128,152], [250,150,120], [250,210,95], [190,150,232], [255,235,225], [245,120,80], [140,200,230]];
+  const petals = [];
+  for (let i = 0; i < 70; i++) {
+    const shape = []; for (let k = 0; k < 5; k++) shape.push([Math.floor(rnd()*3), Math.floor(rnd()*2)]);
+    petals.push({ x: rnd(), y: rnd(), v: 18 + rnd()*34, sw: .6 + rnd()*1.2, ph: rnd()*6.28, c: PC[i % PC.length], shape, z: rnd() < .5 ? -400 : 400 });
+  }
+
+  // ---------- buffers and background
+  function mkbg() {
+    const c = document.createElement('canvas'); c.width = BW; c.height = BH;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(BW*.5, BH*.42, 0, BW*.5, BH*.5, Math.max(BW, BH)*.7);
+    gr.addColorStop(0, '#3a2a1e'); gr.addColorStop(1, '#0b0807');
+    g.fillStyle = gr; g.fillRect(0, 0, BW, BH);
+    g.globalCompositeOperation = 'lighter';
+    for (const [x0, w, a] of [[.05, .12, .10], [.28, .09, .07], [.5, .07, .05]]) {
+      const lg = g.createLinearGradient(BW*x0, 0, BW*(x0 + .35), BH*.8);
+      lg.addColorStop(0, `rgba(255,214,150,${a})`); lg.addColorStop(1, 'rgba(255,214,150,0)');
+      g.fillStyle = lg; g.beginPath();
+      g.moveTo(BW*x0, 0); g.lineTo(BW*(x0 + w), 0); g.lineTo(BW*(x0 + w + .4), BH*.9); g.lineTo(BW*(x0 + .15), BH*.9);
+      g.closePath(); g.fill();
+    }
+    bg = new Uint32Array(g.getImageData(0, 0, BW, BH).data.buffer);
+  }
+  function resize() {
+    const W = innerWidth, H = innerHeight, r = Math.min(devicePixelRatio || 1, 1.5, 1100 / H);
+    BW = Math.round(W * r); BH = Math.round(H * r);
+    cv.width = BW; cv.height = BH;
+    img = ctx.createImageData(BW, BH); pix = new Uint32Array(img.data.buffer); zb = new Float32Array(BW * BH);
+    sc = Math.min(BH * .8 / 235, BW * .92 / 200);
+    mkbg();
+  }
+  addEventListener('resize', resize); resize();
+
+  const pack = (r, g, b) => (0xff000000 | (b << 16) | (g << 8) | r);
+  function put(px, py, n, z, r, g, b) {
+    if (px < 0 || py < 0 || px + n > BW || py + n > BH) return;
+    const mid = pack(r, g, b), dk = pack(r*.72, g*.72, b*.72), hi = pack(Math.min(255, r*1.22 + 18), Math.min(255, g*1.22 + 18), Math.min(255, b*1.22 + 18));
+    for (let yy = 0; yy < n; yy++) {
+      let idx = (py + yy) * BW + px;
+      for (let xx = 0; xx < n; xx++, idx++) {
+        if (z < zb[idx]) { zb[idx] = z; pix[idx] = (xx === n-1 || yy === n-1) ? dk : (xx === 0 && yy === 0 ? hi : mid); }
+      }
+    }
+  }
+
+  // ---------- interaction
+  let ang = 0, drag = false, lx = 0, t0 = 0, last = 0;
+  cv.addEventListener('pointerdown', e => { drag = true; lx = e.clientX; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => { if (drag) { ang += (e.clientX - lx) * .01; lx = e.clientX; } });
+  cv.addEventListener('pointerup', () => drag = false);
+  cv.addEventListener('pointercancel', () => drag = false);
+
+  const TILT = .3, ct = Math.cos(TILT), st = Math.sin(TILT);
+  const LV = nrm([-.5, .55, -.67]);
+
+  function frame(now) {
+    if (!t0) { t0 = now; last = now; }
+    const T = still ? 99 : (now - t0) / 1000, dt = Math.min(.05, (now - last) / 1000); last = now;
+    if (!still && !drag) ang += dt * .35;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    // light direction carried back into bouquet space
+    const ly = LV[1]*ct + LV[2]*st, lz0 = -LV[1]*st + LV[2]*ct;
+    const L0 = LV[0]*ca - lz0*sa, L1 = ly, L2 = LV[0]*sa + lz0*ca;
+
+    pix.set(bg); zb.fill(1e9);
+    const tile = STEP * sc, cx = BW / 2, cy = BH * .5;
+
+    for (let i = 0; i < N; i++) {
+      let x = X[i], y = Y[i] - YC, z = Z[i];
+      const k = Math.min(1, Math.max(0, (T - TA[i]) / .9));
+      if (k <= 0) continue;
+      if (k < 1) { const o = Math.pow(1 - k, 3); x += OX[i]*o; y += OY[i]*o; z += OZ[i]*o; }
+      const rx = x*ca + z*sa, rz = -x*sa + z*ca, ry = y*ct - rz*st, rz2 = y*st + rz*ct;
+      const f = CAM / (CAM + rz2), n = Math.ceil(tile * f - .2);
+      const px = Math.round(cx + rx*f*sc - n/2), py = Math.round(cy - ry*f*sc - n/2);
+      if (px < 0 || py < 0 || px + n > BW || py + n > BH) continue;
+
+      let lam = NX[i]*L0 + NY[i]*L1 + NZ[i]*L2;
+      if (TW[i]) { const nz2 = NY[i]*st + (-NX[i]*sa + NZ[i]*ca)*ct; if (nz2 > 0) lam = -lam; }
+      let s = .36 + .78 * Math.max(0, lam);
+      let r = CR[i]*s, g = CG[i]*s, b = CB[i]*s;
+      if (Math.sin(T*2.2 + SP[i]) > .992) { r += (255 - r)*.55; g += (255 - g)*.55; b += (255 - b)*.55; }   // diamond glint
+      put(px, py, n, rz2, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+    }
+
+    // falling petals, in front of and behind the bouquet
+    const pn = Math.max(2, Math.round(tile));
+    for (const p of petals) {
+      const x = p.x * BW + Math.sin(T * p.sw + p.ph) * 18 * sc / 3;
+      const y = ((p.y * BH + T * p.v * sc / 3) % (BH + 40)) - 20;
+      for (const [a, b] of p.shape) put(Math.round(x + a*pn), Math.round(y + b*pn), pn, p.z, p.c[0], p.c[1], p.c[2]);
+    }
+
+    ctx.putImageData(img, 0, 0);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
